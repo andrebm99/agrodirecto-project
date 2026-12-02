@@ -81,6 +81,21 @@ export function quitar(items: ItemCarrito[], formatoId: number): ItemCarrito[] {
   return items.filter((item) => item.formatoId !== formatoId);
 }
 
+export async function revalidarStock(
+  items: ItemCarrito[],
+  cargar: (productoId: number) => Promise<Pick<ProductoDetalle, "formatos">>,
+): Promise<string[]> {
+  const ids = [...new Set(items.map((item) => item.productoId))];
+  const productos = await Promise.all(ids.map(async (id) => [id, await cargar(id)] as const));
+  const porId = new Map(productos);
+  return items.flatMap((item) => {
+    const formato = porId.get(item.productoId)?.formatos.find((dato) => dato.id === item.formatoId);
+    const stock = formato?.activo ? formato.stock : 0;
+    if (stock >= item.cantidad) return [];
+    return [`${item.producto} · ${item.formato}: ${stock} disponible(s)`];
+  });
+}
+
 export function unidades(items: ItemCarrito[]): number {
   return items.reduce((total, item) => total + item.cantidad, 0);
 }

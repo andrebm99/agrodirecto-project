@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { VIEW_LABELS } from "@/config/navigation";
+import { leerRuta, leerTokenRestablecer } from "@/config/navigation";
 import type { SesionState } from "@/hooks/useSesion";
 import type { Usuario } from "@/types/api";
 import type { Role, View } from "@/types/domain";
@@ -15,6 +15,7 @@ import { accesoA, panelDe, requiereConfigurarDobleFactor, rolDeApi } from "@/uti
  */
 export function useAgroDirecto(sesion: SesionState) {
   const [view, setView] = useState<View>("inicio");
+  const [tokenRestablecer, setTokenRestablecer] = useState<string | null>(null);
   /** Id que acompaña a la ruta: #producto/3, #perfil/2. */
   const [selectedProductId, setSelectedProductId] = useState(1);
   /** Producto en edición (#publicar/5) o null para uno nuevo (#publicar). */
@@ -27,20 +28,31 @@ export function useAgroDirecto(sesion: SesionState) {
 
   // Lee la ruta de la dirección (también al usar los botones atrás/adelante del navegador).
   useEffect(() => {
-    const leerRuta = () => {
-      const [pantalla, id] = window.location.hash.replace(/^#/, "").split("/");
-      if (!pantalla || !(pantalla in VIEW_LABELS)) return;
-      setView(pantalla as View);
-      if (id && Number(id)) setSelectedProductId(Number(id));
-      if (pantalla === "publicar") setEditingProductId(id && Number(id) ? Number(id) : null);
+    const sincronizarRuta = () => {
+      const { vista, id } = leerRuta(window.location.hash);
+      if (vista === "restablecer") {
+        const url = new URL(window.location.href);
+        const token = leerTokenRestablecer(url.hash, url.search);
+        if (token) setTokenRestablecer(token);
+        if (url.hash.includes("?") || url.searchParams.has("token")) {
+          url.searchParams.delete("token");
+          url.hash = "#restablecer";
+          window.history.replaceState(window.history.state, "", url);
+        }
+      } else {
+        setTokenRestablecer(null);
+      }
+      setView(vista);
+      if (id || vista === "producto" || vista === "perfil") setSelectedProductId(id ?? 1);
+      if (vista === "publicar") setEditingProductId(id ?? null);
     };
-    const inicial = window.setTimeout(leerRuta, 0);
-    window.addEventListener("hashchange", leerRuta);
-    window.addEventListener("popstate", leerRuta);
+    const inicial = window.setTimeout(sincronizarRuta, 0);
+    window.addEventListener("hashchange", sincronizarRuta);
+    window.addEventListener("popstate", sincronizarRuta);
     return () => {
       window.clearTimeout(inicial);
-      window.removeEventListener("hashchange", leerRuta);
-      window.removeEventListener("popstate", leerRuta);
+      window.removeEventListener("hashchange", sincronizarRuta);
+      window.removeEventListener("popstate", sincronizarRuta);
     };
   }, []);
 
@@ -52,6 +64,7 @@ export function useAgroDirecto(sesion: SesionState) {
 
   const navigate = (next: View, id?: number) => {
     setView(next);
+    if (next !== "restablecer") setTokenRestablecer(null);
     if (id) setSelectedProductId(id);
     if (next === "publicar") setEditingProductId(id ?? null);
     window.history.pushState(null, "", `#${id ? `${next}/${id}` : next}`);
@@ -87,6 +100,7 @@ export function useAgroDirecto(sesion: SesionState) {
     usuario: sesion.usuario,
     sessionRole: sesion.rol,
     view,
+    tokenRestablecer,
     navigate,
     selectedProductId,
     editingProductId,

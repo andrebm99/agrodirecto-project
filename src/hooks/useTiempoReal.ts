@@ -33,6 +33,7 @@ export function useTiempoReal(
 
   // Una conexión por sesión: se rehace al iniciar o cerrar sesión.
   useEffect(() => {
+    if (!WS_URL) return;
     const token = usuarioId ? leerToken() : null;
     const nuevo = new Client({
       brokerURL: WS_URL,

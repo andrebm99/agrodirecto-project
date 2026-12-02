@@ -1,30 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { EstadoError } from "@/components/EstadoError";
 import { Icon } from "@/components/Icon";
 import type { EstadoApp } from "@/hooks/estadoApp";
+import { registrarPagoPorConfirmar } from "@/hooks/useConfirmacionPago";
 import { useConsulta } from "@/hooks/useConsulta";
-import { ApiError, pedidosApi } from "@/services/api";
+import { ApiError, catalogoApi, pedidosApi } from "@/services/api";
 import type { MetodoPago, ModalidadEntrega, Pedido, PedidoSolicitud } from "@/types/api";
+import { revalidarStock } from "@/utils/carrito";
+import { claveCarrito, crearOReutilizarPedido, recuperarPedidoPendiente } from "@/utils/checkout";
 import { fecha, money } from "@/utils/format";
 import { METODO_PAGO, MODALIDAD, sugerencia } from "@/utils/pedido";
 
-type Props = Pick<EstadoApp, "carrito" | "catalogo" | "navigate" | "setToast">;
+type Props = Pick<EstadoApp, "carrito" | "catalogo" | "navigate" | "setToast" | "usuario">;
 
 /** Checkout: cómo recibirlo, desglose transparente (RN-A5), confirmación y pago protegido (RN-C1). */
-export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
+export function Checkout({ carrito, catalogo, navigate, setToast, usuario }: Props) {
   const [region, setRegion] = useState("");
   const [modalidad, setModalidad] = useState<ModalidadEntrega>("ENTREGA_DEL_PRODUCTOR");
   const [direccion, setDireccion] = useState("");
   const [nota, setNota] = useState("");
-  const [pedido, setPedido] = useState<Pedido | null>(null);
+  const [creado, setCreado] = useState<Pedido | null>(null);
   const [metodo, setMetodo] = useState<MetodoPago>("YAPE");
   const [operacion, setOperacion] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const ocupado = useRef(false);
   const [error, setError] = useState<{ mensaje: string; regla: string | null } | null>(null);
 
   const items = carrito.items.map((i) => ({ formatoId: i.formatoId, cantidad: i.cantidad }));
+  const compradorId = usuario?.id;
+  const clave =
+    items.length && compradorId ? `${compradorId}:${claveCarrito(carrito.items)}` : null;
+  const pendiente = useConsulta(clave && !creado ? `pedido-pendiente:${clave}` : null, (signal) =>
+    recuperarPedidoPendiente(carrito.items, signal),
+  );
+  const pedido = creado ?? pendiente.datos;
+  const stock = useConsulta(
+    clave && !pedido && pendiente.datos === null ? `stock:${clave}` : null,
+    (signal) =>
+      revalidarStock(carrito.items, async (id) => {
+        try {
+          return await catalogoApi.detalle(id, signal);
+        } catch (error) {
+          if (error instanceof ApiError && error.estado === 404) return { formatos: [] };
+          throw error;
+        }
+      }),
+  );
+  const faltantes = stock.datos ?? [];
   const solicitud: PedidoSolicitud = {
     items,
     modalidadEntrega: modalidad,
@@ -34,17 +59,24 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
   };
   // La cotización depende de productos, región y modalidad; la dirección no cambia los montos.
   const cotizacion = useConsulta(
-    region && items.length && !pedido
+    region && !pedido && stock.datos?.length === 0
       ? `cotizar:${JSON.stringify([items, region, modalidad])}`
       : null,
-    () => pedidosApi.cotizar(solicitud),
+    (signal) => pedidosApi.cotizar(solicitud, signal),
   );
 
   const confirmar = async () => {
+    if (!compradorId || ocupado.current || !cotizacion.datos || !direccion.trim()) return;
+    ocupado.current = true;
     setError(null);
     setEnviando(true);
     try {
-      setPedido(await pedidosApi.crear({ ...solicitud, direccionEntrega: direccion.trim() }));
+      setCreado(
+        await crearOReutilizarPedido(compradorId, carrito.items, {
+          ...solicitud,
+          direccionEntrega: direccion.trim(),
+        }),
+      );
     } catch (e) {
       setError(
         e instanceof ApiError
@@ -52,27 +84,49 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
           : { mensaje: "No se pudo registrar.", regla: null },
       );
     } finally {
+      ocupado.current = false;
       setEnviando(false);
     }
   };
 
+  const metodoPago = pedido?.pago?.metodo ?? metodo;
   const pagar = async () => {
-    if (!pedido) return;
+    if (!pedido || !compradorId || ocupado.current) return;
+    ocupado.current = true;
     setError(null);
     setEnviando(true);
     try {
-      await pedidosApi.pagar(pedido.id, metodo, operacion.trim() || undefined);
+      const pago = await pedidosApi.pagar(pedido.id, metodoPago, operacion.trim() || undefined);
       carrito.vaciar();
+      if (pago.urlCheckout) {
+        registrarPagoPorConfirmar(compradorId, pedido.id);
+        navigate("pedidos");
+        window.location.assign(pago.urlCheckout);
+        return;
+      }
       setToast(
-        `Pagaste el pedido ${pedido.codigo}. El dinero queda protegido hasta que lo recibas.`,
+        `Pago simulado del pedido ${pedido.codigo}. El importe queda retenido hasta la recepción.`,
       );
       navigate("pedidos");
     } catch (e) {
-      setError({ mensaje: e instanceof ApiError ? e.message : "No se pudo pagar.", regla: null });
+      setError(
+        e instanceof ApiError
+          ? { mensaje: e.message, regla: e.regla }
+          : { mensaje: "No se pudo pagar.", regla: null },
+      );
     } finally {
+      ocupado.current = false;
       setEnviando(false);
     }
   };
+
+  if (!carrito.hidratado || pendiente.cargando) {
+    return (
+      <main className="cargando-pantalla" aria-busy="true">
+        Buscando pedidos pendientes…
+      </main>
+    );
+  }
 
   if (!carrito.items.length && !pedido) {
     return (
@@ -89,9 +143,7 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
   }
 
   const c = cotizacion.datos;
-  const errorCotizacion = cotizacion.error;
-  const bloqueo =
-    error ?? (errorCotizacion ? { mensaje: errorCotizacion, regla: cotizacion.regla } : null);
+  const errorConsulta = [pendiente, stock, cotizacion].find((consulta) => consulta.error);
 
   return (
     <main className="content-page">
@@ -169,17 +221,21 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
                 <p className="aviso aviso-info">
                   <Icon name="lock" size={18} />
                   AgroDirecto guarda tu pago y lo entrega al agricultor cuando confirmas que
-                  recibiste el pedido. Si no pagas en 60 minutos, el pedido se cancela. En esta
-                  demostración el cobro es simulado.
+                  recibiste el pedido. Si no pagas en 60 minutos, el pedido se cancela.
+                </p>
+                <p>
+                  {MODALIDAD[pedido.modalidadEntrega].titulo} · {pedido.regionDestino}
+                  {pedido.direccionEntrega ? ` · ${pedido.direccionEntrega}` : ""}
                 </p>
                 <fieldset className="formatos">
                   <legend>Paga con</legend>
                   {(Object.keys(METODO_PAGO) as MetodoPago[]).map((m) => (
-                    <label key={m} className={`formato ${metodo === m ? "elegido" : ""}`}>
+                    <label key={m} className={`formato ${metodoPago === m ? "elegido" : ""}`}>
                       <input
                         type="radio"
                         name="metodo"
-                        checked={metodo === m}
+                        checked={metodoPago === m}
+                        disabled={Boolean(pedido.pago?.metodo)}
                         onChange={() => setMetodo(m)}
                       />
                       <span className="formato-nombre">{METODO_PAGO[m]}</span>
@@ -197,17 +253,21 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
                 </label>
               </>
             )}
-            {bloqueo ? (
-              <div className="aviso aviso-error" role="alert">
-                <Icon name="warning" size={18} />
-                <div>
-                  <p className="mb-1">{bloqueo.mensaje}</p>
-                  {sugerencia(bloqueo.regla ?? null) ? (
-                    <p className="mb-0">{sugerencia(bloqueo.regla)}</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
+            {error && <EstadoError mensaje={error.mensaje} sugerencia={sugerencia(error.regla)} />}
+            {errorConsulta?.error && (
+              <EstadoError
+                mensaje={errorConsulta.error}
+                sugerencia={sugerencia(errorConsulta.regla)}
+                reintentar={errorConsulta.recargar}
+              />
+            )}
+            {stock.cargando && <p role="status">Verificando el stock…</p>}
+            {faltantes.length > 0 && (
+              <EstadoError
+                mensaje={`Cambió el stock. Ajusta las cantidades en el carrito. ${faltantes.join(". ")}.`}
+                reintentar={stock.recargar}
+              />
+            )}
           </section>
 
           <aside className="order-summary surface-card" aria-live="polite">
@@ -287,7 +347,7 @@ export function Checkout({ carrito, catalogo, navigate, setToast }: Props) {
               <button className="btn btn-brand btn-lg w-100" disabled={enviando} onClick={pagar}>
                 {enviando
                   ? "Procesando…"
-                  : `Pagar ${money(pedido.desglose.total)} con ${METODO_PAGO[metodo]}`}
+                  : `Pagar ${money(pedido.desglose.total)} con ${METODO_PAGO[metodoPago]}`}
               </button>
             )}
             {!pedido ? (

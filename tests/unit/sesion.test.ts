@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { Usuario } from "@/types/api";
-import { accesoA, agruparClave, erroresPorCampo, panelDe, rolDeApi } from "@/utils/sesion";
+import {
+  accesoA,
+  agruparClave,
+  destinoPedidosMovil,
+  erroresPorCampo,
+  panelDe,
+  rolDeApi,
+} from "@/utils/sesion";
 
 function usuario(rol: Usuario["rol"], dobleFactorActivo = false): Usuario {
   return {
@@ -58,5 +65,19 @@ describe("reglas de sesión en la interfaz", () => {
 
   it("agrupa la clave del segundo factor de 4 en 4", () => {
     expect(agruparClave("ABCDEFGHIJ")).toBe("ABCD EFGH IJ");
+  });
+});
+describe("destino móvil de pedidos", () => {
+  it("elige la pantalla autorizada para cada rol", () => {
+    expect(destinoPedidosMovil(null)).toBeNull();
+    expect(destinoPedidosMovil("comprador")).toBe("pedidos");
+    expect(destinoPedidosMovil("productor")).toBe("recibidos");
+    expect(destinoPedidosMovil("agente")).toBe("recibidos");
+    expect(destinoPedidosMovil("administrador")).toBe("admin");
+    expect(accesoA(destinoPedidosMovil("productor")!, usuario("PRODUCTOR"))).toBe("permitido");
+    expect(accesoA(destinoPedidosMovil("agente")!, usuario("AGENTE", true))).toBe("permitido");
+    expect(accesoA(destinoPedidosMovil("administrador")!, usuario("ADMINISTRADOR", true))).toBe(
+      "permitido",
+    );
   });
 });

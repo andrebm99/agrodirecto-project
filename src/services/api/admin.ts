@@ -21,8 +21,10 @@ export interface PrecioReferenciaSolicitud {
 /** Toda acción de la administración exige un motivo: queda en la auditoría. */
 export const adminApi = {
   resumen: () => api.get<ResumenAdmin>("/api/admin/resumen"),
-  usuarios: (filtro: { rol?: RolApi; verificado?: boolean; estado?: EstadoCuenta } = {}) =>
-    api.get<Usuario[]>(`/api/admin/usuarios${consulta(filtro)}`),
+  usuarios: (
+    filtro: { rol?: RolApi; verificado?: boolean; estado?: EstadoCuenta } = {},
+    signal?: AbortSignal,
+  ) => api.get<Usuario[]>(`/api/admin/usuarios${consulta(filtro)}`, { signal }),
   verificarUsuario: (id: number, motivo: string) =>
     api.post<Usuario>(`/api/admin/usuarios/${id}/verificar`, { motivo }),
   suspenderUsuario: (id: number, motivo: string) =>
@@ -39,6 +41,6 @@ export const adminApi = {
     api.post<PrecioReferencia>("/api/admin/precios-referencia", datos),
   actualizarPrecio: (id: number, datos: PrecioReferenciaSolicitud) =>
     api.put<PrecioReferencia>(`/api/admin/precios-referencia/${id}`, datos),
-  auditoria: (filtro: { objetivo?: string; objetivoId?: number } = {}) =>
-    api.get<AccionAdministrativa[]>(`/api/admin/auditoria${consulta(filtro)}`),
+  auditoria: (filtro: { objetivo?: string; objetivoId?: number } = {}, signal?: AbortSignal) =>
+    api.get<AccionAdministrativa[]>(`/api/admin/auditoria${consulta(filtro)}`, { signal }),
 };

@@ -13,6 +13,7 @@ export type IconName =
   | "leaf"
   | "menu"
   | "minus"
+  | "package"
   | "plus"
   | "refresh"
   | "search"
@@ -56,6 +57,7 @@ const paths: Record<IconName, ReactNode> = {
   leaf: <path d="M20 4C10 4 5 8 5 15c0 2.8 2.2 5 5 5 7 0 10-6 10-16ZM4 20c2.5-4.5 6.3-7.2 11-9" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   minus: <path d="M5 12h14" />,
+  package: <path d="M3 7h18v13H3zM3 7l2-4h14l2 4M9 12h6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   refresh: <path d="M20 11a8 8 0 0 0-14.7-4L3 10m0-5v5h5M4 13a8 8 0 0 0 14.7 4L21 14m0 5v-5h-5" />,
   search: (

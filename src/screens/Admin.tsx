@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 
+import { Auditoria } from "@/components/admin/Auditoria";
+import { ProductoresAdmin } from "@/components/admin/ProductoresAdmin";
 import { Icon } from "@/components/Icon";
+import { EstadoError } from "@/components/EstadoError";
+import { Pestanas } from "@/components/Pestanas";
 import type { EstadoApp } from "@/hooks/estadoApp";
 import { useConsulta } from "@/hooks/useConsulta";
 import { adminApi, ApiError, catalogoApi, confianzaApi } from "@/services/api";
@@ -12,11 +16,19 @@ import { fecha, money } from "@/utils/format";
 import { ESTADO_PEDIDO, MOTIVO_RECLAMO } from "@/utils/pedido";
 import { ETIQUETA_ROL, rolDeApi } from "@/utils/sesion";
 
-type Props = Pick<EstadoApp, "setToast">;
-type Pestana = "resumen" | "cuentas" | "disputas" | "precios" | "auditoria";
+type Props = Pick<EstadoApp, "setToast" | "gestion" | "catalogo">;
+const SECCIONES = [
+  ["resumen", "Resumen"],
+  ["cuentas", "Cuentas"],
+  ["productores", "Productores"],
+  ["disputas", "Disputas"],
+  ["precios", "Precios de referencia"],
+  ["auditoria", "Auditoría"],
+] as const;
+type Pestana = (typeof SECCIONES)[number][0];
 
 /** Panel de administración: métricas, cuentas, disputas, precios de referencia y auditoría. */
-export function Admin({ setToast }: Props) {
+export function Admin({ setToast, gestion, catalogo }: Props) {
   const [pestana, setPestana] = useState<Pestana>("resumen");
   const [version, setVersion] = useState(0);
   const recargar = () => setVersion((v) => v + 1);
@@ -39,34 +51,25 @@ export function Admin({ setToast }: Props) {
           <h1>Administración</h1>
           <p>Cada acción pide un motivo y queda registrada en la auditoría.</p>
         </div>
-        <div className="pestanas" role="tablist" aria-label="Secciones">
-          {(
-            [
-              ["resumen", "Resumen"],
-              ["cuentas", "Cuentas"],
-              ["disputas", "Disputas"],
-              ["precios", "Precios de referencia"],
-              ["auditoria", "Auditoría"],
-            ] as [Pestana, string][]
-          ).map(([v, t]) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={pestana === v}
-              className={pestana === v ? "active" : ""}
-              onClick={() => setPestana(v)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <section className="surface-card form-card" role="tabpanel">
+        <Pestanas etiqueta="Secciones" opciones={SECCIONES} activa={pestana} elegir={setPestana}>
           {pestana === "resumen" ? <Resumen version={version} /> : null}
           {pestana === "cuentas" ? <Cuentas version={version} ejecutar={ejecutar} /> : null}
+          {pestana === "productores" ? (
+            <ProductoresAdmin
+              gestion={gestion}
+              version={version}
+              setToast={setToast}
+              alCambiar={() => {
+                gestion.recargar();
+                catalogo.recargarProductos();
+                recargar();
+              }}
+            />
+          ) : null}
           {pestana === "disputas" ? <Disputas version={version} ejecutar={ejecutar} /> : null}
           {pestana === "precios" ? <Precios version={version} ejecutar={ejecutar} /> : null}
           {pestana === "auditoria" ? <Auditoria version={version} /> : null}
-        </section>
+        </Pestanas>
       </div>
     </main>
   );
@@ -75,9 +78,15 @@ export function Admin({ setToast }: Props) {
 type Ejecutar = (op: () => Promise<unknown>, aviso: string) => Promise<boolean>;
 
 function Resumen({ version }: { version: number }) {
-  const { datos: r, error } = useConsulta(`admin-resumen:${version}`, () => adminApi.resumen());
-  if (error) return <p className="aviso aviso-error">{error}</p>;
-  if (!r) return <p className="text-muted">Cargando…</p>;
+  const {
+    datos: r,
+    error,
+    cargando,
+    recargar,
+  } = useConsulta(`admin-resumen:${version}`, () => adminApi.resumen());
+  if (error) return <EstadoError mensaje={error} reintentar={recargar} />;
+  if (!r)
+    return <p className="text-muted">{cargando ? "Cargando…" : "No hay datos para el resumen."}</p>;
   return (
     <>
       <p className="precio-justo-nota">
@@ -152,8 +161,10 @@ function Resumen({ version }: { version: number }) {
 function Cuentas({ version, ejecutar }: { version: number; ejecutar: Ejecutar }) {
   const [rol, setRol] = useState<RolApi | "">("");
   const [soloPendientes, setSoloPendientes] = useState(false);
-  const { datos } = useConsulta(`admin-usuarios:${rol}:${soloPendientes}:${version}`, () =>
-    adminApi.usuarios({ rol: rol || undefined, verificado: soloPendientes ? false : undefined }),
+  const { datos, error, cargando, recargar } = useConsulta(
+    `admin-usuarios:${rol}:${soloPendientes}:${version}`,
+    () =>
+      adminApi.usuarios({ rol: rol || undefined, verificado: soloPendientes ? false : undefined }),
   );
   const [accion, setAccion] = useState<{
     usuario: Usuario;
@@ -187,6 +198,11 @@ function Cuentas({ version, ejecutar }: { version: number; ejecutar: Ejecutar })
           Solo sin verificar
         </label>
       </div>
+      {error && <EstadoError mensaje={error} reintentar={recargar} />}
+      {cargando && <p className="text-muted">Cargando cuentas…</p>}
+      {!error && !cargando && !datos?.length && (
+        <p className="text-muted">No hay cuentas con estos filtros.</p>
+      )}
       <ul className="lista-pedidos">
         {(datos ?? []).map((u) => (
           <li key={u.id} className="producto-gestion">
@@ -288,10 +304,13 @@ function Cuentas({ version, ejecutar }: { version: number; ejecutar: Ejecutar })
 }
 
 function Disputas({ version, ejecutar }: { version: number; ejecutar: Ejecutar }) {
-  const { datos } = useConsulta(`admin-disputas:${version}`, () => confianzaApi.disputasAdmin());
+  const { datos, error, cargando, recargar } = useConsulta(`admin-disputas:${version}`, () =>
+    confianzaApi.disputasAdmin(),
+  );
   const [texto, setTexto] = useState<Record<number, string>>({});
-  if (!datos) return <p className="text-muted">Cargando…</p>;
-  if (!datos.length) return <p className="text-muted">No hay disputas.</p>;
+  if (error) return <EstadoError mensaje={error} reintentar={recargar} />;
+  if (cargando) return <p className="text-muted">Cargando disputas…</p>;
+  if (!datos?.length) return <p className="text-muted">No hay disputas.</p>;
   const resolver = (d: Disputa, aFavor: "COMPRADOR" | "PRODUCTOR") =>
     ejecutar(
       () => confianzaApi.resolver(d.id, aFavor, (texto[d.id] ?? "").trim()),
@@ -377,7 +396,9 @@ function Disputas({ version, ejecutar }: { version: number; ejecutar: Ejecutar }
 }
 
 function Precios({ version, ejecutar }: { version: number; ejecutar: Ejecutar }) {
-  const { datos } = useConsulta(`admin-precios:${version}`, () => catalogoApi.preciosReferencia());
+  const { datos, error, cargando, recargar } = useConsulta(`admin-precios:${version}`, () =>
+    catalogoApi.preciosReferencia(),
+  );
   const [edicion, setEdicion] = useState<(PrecioReferenciaSolicitud & { id?: number }) | null>(
     null,
   );
@@ -507,6 +528,11 @@ function Precios({ version, ejecutar }: { version: number; ejecutar: Ejecutar })
           </div>
         </form>
       ) : null}
+      {error && <EstadoError mensaje={error} reintentar={recargar} />}
+      {cargando && <p className="text-muted">Cargando precios…</p>}
+      {!error && !cargando && !datos?.length && (
+        <p className="text-muted">No hay precios de referencia.</p>
+      )}
       <ul className="lista-pedidos">
         {(datos ?? []).map((p) => (
           <li key={p.id} className="producto-gestion pedido-cabecera">
@@ -524,22 +550,5 @@ function Precios({ version, ejecutar }: { version: number; ejecutar: Ejecutar })
         ))}
       </ul>
     </>
-  );
-}
-
-function Auditoria({ version }: { version: number }) {
-  const { datos } = useConsulta(`admin-auditoria:${version}`, () => adminApi.auditoria());
-  if (!datos) return <p className="text-muted">Cargando…</p>;
-  if (!datos.length) return <p className="text-muted">Aún no hay acciones registradas.</p>;
-  return (
-    <ol className="historial">
-      {datos.map((a) => (
-        <li key={a.id}>
-          <strong>{a.tipo.replaceAll("_", " ").toLowerCase()}</strong> · {a.objetivo.toLowerCase()}{" "}
-          {a.objetivoId} · {a.administrador} · {fecha(a.fecha)}
-          {a.detalle ? ` — ${a.detalle}` : ""}
-        </li>
-      ))}
-    </ol>
   );
 }

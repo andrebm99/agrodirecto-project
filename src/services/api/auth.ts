@@ -17,6 +17,10 @@ export const authApi = {
   verificarCodigo: (tokenTemporal: string, codigo: string) =>
     api.post<Sesion>("/api/auth/2fa/verificar", { tokenTemporal, codigo }, { sinToken: true }),
   yo: (token?: string) => api.get<Usuario>("/api/auth/yo", { token }),
+  olvideContrasena: (email: string) =>
+    api.post<void>("/api/auth/olvide-contrasena", { email }, { sinToken: true }),
+  restablecer: (token: string, nuevaContrasena: string) =>
+    api.post<void>("/api/auth/restablecer", { token, nuevaContrasena }, { sinToken: true }),
 
   estadoDobleFactor: () => api.get<EstadoDobleFactor>("/api/auth/2fa"),
   configurarDobleFactor: () => api.post<ConfiguracionDobleFactor>("/api/auth/2fa/configurar"),

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 
+import { EstadoError } from "@/components/EstadoError";
 import { Icon } from "@/components/Icon";
+import { SelectorImagen } from "@/components/SelectorImagen";
 import { PRODUCT_IMAGE_PRESETS } from "@/config/imagenes";
 import type { EstadoApp } from "@/hooks/estadoApp";
 import { useConsulta } from "@/hooks/useConsulta";
@@ -15,7 +17,7 @@ import type {
   TipoFormato,
 } from "@/types/api";
 
-type Props = Pick<EstadoApp, "navigate" | "setToast" | "gestion" | "editingProductId">;
+type Props = Pick<EstadoApp, "navigate" | "setToast" | "gestion" | "editingProductId" | "catalogo">;
 
 const TIPOS: Record<TipoFormato, string> = {
   PEQUENO: "Pequeña",
@@ -24,13 +26,22 @@ const TIPOS: Record<TipoFormato, string> = {
 };
 
 /** Alta y edición de productos con varias presentaciones (RN-02) y alertas de precio bajo (RN-A3). */
-export function ProductForm({ navigate, setToast, gestion, editingProductId }: Props) {
+export function ProductForm({ navigate, setToast, gestion, editingProductId, catalogo }: Props) {
   const existente = useConsulta(
     editingProductId ? `producto-gestion:${editingProductId}` : "producto-nuevo",
     () =>
       editingProductId ? gestionProductosApi.detalle(editingProductId) : Promise.resolve(null),
   );
   if (existente.cargando) return <main className="cargando-pantalla">Cargando…</main>;
+  if (existente.error) {
+    return (
+      <main className="content-page">
+        <div className="container">
+          <EstadoError mensaje={existente.error} reintentar={existente.recargar} />
+        </div>
+      </main>
+    );
+  }
   if (!editingProductId && !gestion.activo) {
     return (
       <main className="content-page">
@@ -51,6 +62,7 @@ export function ProductForm({ navigate, setToast, gestion, editingProductId }: P
       productor={existente.datos?.productor ?? gestion.activo!.nombreComercial}
       navigate={navigate}
       setToast={setToast}
+      alGuardar={catalogo.recargarProductos}
     />
   );
 }
@@ -61,10 +73,12 @@ function Formulario({
   productor,
   navigate,
   setToast,
+  alGuardar,
 }: {
   producto: ProductoGestion | null;
   productorId: number;
   productor: string;
+  alGuardar: () => void;
 } & Pick<Props, "navigate" | "setToast">) {
   const categorias = useConsulta("categorias", (s) => catalogoApi.categorias(s));
   const referencias = useConsulta("precios-referencia", () => catalogoApi.preciosReferencia());
@@ -94,6 +108,8 @@ function Formulario({
         porcentajeDescuento: f.descuento?.porcentaje ?? null,
       })) ?? [{ nombre: "", tipo: "MAYORISTA", pesoKg: null, precio: 0, stock: 0 }],
   );
+  const [subiendoFoto, setSubiendoFoto] = useState(false);
+  const tieneFotoDeRespaldo = PRODUCT_IMAGE_PRESETS.some((foto) => foto.value === d.imagenUrl);
   const [guardado, setGuardado] = useState<ProductoGestion | null>(null);
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -110,6 +126,7 @@ function Formulario({
 
   const guardar = async (publicar: boolean, e?: FormEvent) => {
     e?.preventDefault();
+    if (enviando || subiendoFoto) return;
     setError("");
     setEnviando(true);
     try {
@@ -117,6 +134,7 @@ function Formulario({
       const r = producto
         ? await gestionProductosApi.actualizar(producto.id, datos)
         : await gestionProductosApi.crear(datos);
+      alGuardar();
       if (r.alertas.length) setGuardado(r);
       else {
         setToast(
@@ -236,20 +254,32 @@ function Formulario({
               </label>
             </div>
             <div className="col-md-6">
-              <label className="campo">
-                Foto
-                <select
-                  className="form-select"
-                  value={d.imagenUrl}
-                  onChange={(e) => campo("imagenUrl", e.target.value)}
-                >
-                  {PRODUCT_IMAGE_PRESETS.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SelectorImagen
+                etiqueta="Foto del producto"
+                proposito="PRODUCTO"
+                url={d.imagenUrl ?? null}
+                onCambiar={(url) => campo("imagenUrl", url ?? undefined)}
+                onSubiendo={setSubiendoFoto}
+                deshabilitado={enviando}
+              />
+              {(!d.imagenUrl || tieneFotoDeRespaldo) && (
+                <label className="campo mt-2">
+                  Foto de respaldo
+                  <select
+                    className="form-select"
+                    value={d.imagenUrl ?? ""}
+                    onChange={(e) => campo("imagenUrl", e.target.value || undefined)}
+                    disabled={subiendoFoto || enviando}
+                  >
+                    <option value="">Sin foto de respaldo</option>
+                    {PRODUCT_IMAGE_PRESETS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="col-md-4">
               <label className="campo">
@@ -419,13 +449,13 @@ function Formulario({
             </button>
           ) : null}
           <div className="acciones-fila mb-0">
-            <button className="btn btn-brand btn-lg" disabled={enviando}>
+            <button className="btn btn-brand btn-lg" disabled={enviando || subiendoFoto}>
               {enviando ? "Guardando…" : "Publicar"}
             </button>
             <button
               type="button"
               className="btn btn-claro"
-              disabled={enviando}
+              disabled={enviando || subiendoFoto}
               onClick={() => guardar(false)}
             >
               Guardar como borrador

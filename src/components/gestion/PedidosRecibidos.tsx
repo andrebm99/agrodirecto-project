@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { EstadoPedido } from "@/components/EstadoPedido";
 import { Icon } from "@/components/Icon";
+import { SelectorImagen } from "@/components/SelectorImagen";
 import { useConsulta } from "@/hooks/useConsulta";
 import { ApiError, confianzaApi, pedidosRecibidosApi } from "@/services/api";
 import type { Pedido } from "@/types/api";
@@ -93,7 +94,8 @@ function Recibido({
 }) {
   const [panel, setPanel] = useState<null | "rechazar" | "descargo">(null);
   const [texto, setTexto] = useState("");
-  const [foto, setFoto] = useState("");
+  const [foto, setFoto] = useState<string | null>(null);
+  const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -219,11 +221,12 @@ function Recibido({
       {panel === "descargo" ? (
         <form
           className="panel-accion"
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
+            if (subiendoFoto) return;
             ejecutar(async () => {
               const disputa = await confianzaApi.disputaDePedido(p.id);
-              await confianzaApi.enviarDescargo(disputa.id, texto.trim(), foto.trim() || undefined);
+              await confianzaApi.enviarDescargo(disputa.id, texto.trim(), foto ?? undefined);
             }, "Enviamos tu versión. AgroDirecto revisará las pruebas de ambas partes.");
           }}
         >
@@ -241,17 +244,15 @@ function Recibido({
               onChange={(e) => setTexto(e.target.value)}
             />
           </label>
-          <label className="campo">
-            Enlace a una foto <span className="opcional">(opcional)</span>
-            <input
-              className="form-control"
-              type="url"
-              placeholder="https://"
-              value={foto}
-              onChange={(e) => setFoto(e.target.value)}
-            />
-          </label>
-          <button className="btn btn-brand" disabled={enviando}>
+          <SelectorImagen
+            etiqueta="Foto del despacho (opcional)"
+            proposito="DESCARGO"
+            url={foto}
+            onCambiar={setFoto}
+            onSubiendo={setSubiendoFoto}
+            deshabilitado={enviando}
+          />
+          <button className="btn btn-brand" disabled={enviando || subiendoFoto}>
             Enviar mi versión
           </button>
         </form>
