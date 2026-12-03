@@ -11,6 +11,7 @@ import type { EstadoApp } from "@/hooks/estadoApp";
 import { AppModal } from "@/components/AppModal";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
+import { NavMovil } from "@/components/layout/NavMovil";
 import { EstadoApi } from "@/components/layout/EstadoApi";
 import { tituloDeVista } from "@/config/navigation";
 import { Home } from "@/screens/Home";
@@ -29,7 +30,7 @@ import { Admin } from "@/screens/Admin";
 import { Seguridad } from "@/screens/Seguridad";
 import { Productores } from "@/screens/Productores";
 import { PerfilProductor } from "@/screens/PerfilProductor";
-import { accesoA, destinoPedidosMovil, ETIQUETA_ROL, panelDe } from "@/utils/sesion";
+import { accesoA, ETIQUETA_ROL } from "@/utils/sesion";
 import { Icon } from "@/components/Icon";
 
 export default function AgroDirectoApp() {
@@ -47,10 +48,7 @@ export default function AgroDirectoApp() {
     tiempoReal,
     cartCount: carrito.unidades,
   };
-  const { view, navigate, sessionRole, cartCount, toast } = state;
-  const destinoPedidos = destinoPedidosMovil(sessionRole);
-  const etiquetaPedidos =
-    destinoPedidos === "admin" ? "Panel" : destinoPedidos === "recibidos" ? "Recibidos" : "Pedidos";
+  const { view, navigate, sessionRole, toast } = state;
   const screens = {
     inicio: Home,
     login: Login,
@@ -103,9 +101,9 @@ export default function AgroDirectoApp() {
           </p>
           <button
             className="btn btn-brand btn-lg mt-4"
-            onClick={() => navigate(panelDe(sessionRole))}
+            onClick={() => navigate("inicio")}
           >
-            Ir a mi panel
+            Ir a mi inicio
           </button>
         </div>
       </main>
@@ -119,53 +117,7 @@ export default function AgroDirectoApp() {
       <EstadoApi />
       {contenido}
       {visible !== "login" && <Footer {...state} />}
-      {visible !== "login" ? (
-        <nav className="mobile-bottom-nav" aria-label="Navegacion movil">
-          <button className={view === "inicio" ? "active" : ""} onClick={() => navigate("inicio")}>
-            <Icon name="home" size={18} />
-            Inicio
-          </button>
-          <button
-            className={view === "catalogo" || view === "producto" ? "active" : ""}
-            onClick={() => {
-              catalogo.setSoloFavoritos(false);
-              navigate("catalogo");
-            }}
-          >
-            <Icon name="grid" size={18} />
-            Productos
-          </button>
-          {destinoPedidos && (
-            <button
-              className={view === destinoPedidos ? "active" : ""}
-              aria-current={view === destinoPedidos ? "page" : undefined}
-              aria-label={destinoPedidos === "recibidos" ? "Pedidos recibidos" : undefined}
-              onClick={() => navigate(destinoPedidos)}
-            >
-              <Icon name={destinoPedidos === "admin" ? "settings" : "package"} size={18} />
-              {etiquetaPedidos}
-            </button>
-          )}
-          {sessionRole !== "administrador" && sessionRole !== "comprador" && (
-            <button
-              className={["productor", "publicar"].includes(view) ? "active" : ""}
-              onClick={() => (sessionRole ? navigate(panelDe(sessionRole)) : navigate("login"))}
-            >
-              <Icon name="user" size={18} />
-              {sessionRole ? "Panel" : "Ingresar"}
-            </button>
-          )}
-          {(!sessionRole || sessionRole === "comprador") && (
-            <button
-              className={view === "carrito" || view === "confirmar" ? "active" : ""}
-              onClick={() => navigate("carrito")}
-            >
-              <Icon name="cart" size={18} />
-              Carrito{cartCount ? <b>{cartCount}</b> : null}
-            </button>
-          )}
-        </nav>
-      ) : null}
+      {visible !== "login" ? <NavMovil {...state} /> : null}
       {toast ? (
         <div className="toast-message" role="status">
           <Icon name="check" size={18} />

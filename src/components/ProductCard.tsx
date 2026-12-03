@@ -23,7 +23,7 @@ export function ProductCard({ producto, favorito, onAbrir, onFavorito }: Props) 
         >
           <img
             className="product-image"
-            src={producto.imagenUrl ?? "/images/hero-market.jpg"}
+            src={producto.imagenUrl ?? "/images/products/grains.jpg"}
             alt=""
             loading="lazy"
           />

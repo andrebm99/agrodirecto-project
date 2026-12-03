@@ -6,7 +6,7 @@ import { leerRuta, leerTokenRestablecer } from "@/config/navigation";
 import type { SesionState } from "@/hooks/useSesion";
 import type { Usuario } from "@/types/api";
 import type { Role, View } from "@/types/domain";
-import { accesoA, panelDe, requiereConfigurarDobleFactor, rolDeApi } from "@/utils/sesion";
+import { accesoA, requiereConfigurarDobleFactor } from "@/utils/sesion";
 
 /**
  * Estado de la interfaz que comparten todas las pantallas: navegación por "#", avisos, menú móvil,
@@ -85,7 +85,7 @@ export function useAgroDirecto(sesion: SesionState) {
       return;
     }
     const venia = view !== "login" && view !== "registro" && accesoA(view, usuario) === "permitido";
-    if (!venia) navigate(panelDe(rolDeApi(usuario.rol)));
+    if (!venia) navigate("inicio");
   };
 
   const logout = () => {

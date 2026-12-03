@@ -21,10 +21,14 @@ export const VIEW_LABELS: Record<View, string> = {
   "no-encontrada": "Página no encontrada",
 };
 
+/** Direcciones alternativas que la gente escribe sin pensarlo: el menú dice «Productos». */
+const ALIAS: Record<string, View> = { productos: "catalogo" };
+
 export function leerRuta(hash: string): { vista: View; id?: number } {
   const ruta = hash.replace(/^#/, "").split("?", 1)[0];
   if (!ruta) return { vista: "inicio" };
-  const [nombre, segmento, extra] = ruta.split("/");
+  const [nombreCrudo, segmento, extra] = ruta.split("/");
+  const nombre = ALIAS[nombreCrudo] ?? nombreCrudo;
   if (!Object.hasOwn(VIEW_LABELS, nombre) || extra !== undefined) {
     return { vista: "no-encontrada" };
   }

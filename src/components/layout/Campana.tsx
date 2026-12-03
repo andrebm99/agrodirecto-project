@@ -6,12 +6,39 @@ import { EstadoError } from "@/components/EstadoError";
 import { Icon } from "@/components/Icon";
 import { useConsulta } from "@/hooks/useConsulta";
 import { ApiError, notificacionesApi } from "@/services/api";
-import type { Usuario } from "@/types/api";
+import type { Notificacion, Usuario } from "@/types/api";
+import type { View } from "@/types/domain";
 import { fecha } from "@/utils/format";
 
+const ETIQUETA_DESTINO: Record<string, string> = {
+  pedidos: "Ver mis pedidos",
+  recibidos: "Ver pedidos recibidos",
+  admin: "Ir a administración",
+};
+
+/** El texto viene pensado para SMS ("Responde 1 AG-… para ACEPTAR…"); en pantalla se responde con botones. */
+const textoAviso = (mensaje: string) => mensaje.replace(/\s*Responde 1 .*$/, "");
+
 /** Avisos del usuario. Se actualiza con cada evento en tiempo real (`version`). */
-export function Campana({ usuario, version }: { usuario: Usuario | null; version: number }) {
-  const [abierta, setAbierta] = useState(false);
+export function Campana({
+  usuario,
+  version,
+  navigate,
+  abierta,
+  onCambiar,
+}: {
+  usuario: Usuario | null;
+  version: number;
+  navigate: (vista: View) => void;
+  abierta: boolean;
+  onCambiar: (abierta: boolean) => void;
+}) {
+  const alCambiar = useRef(onCambiar);
+  useEffect(() => {
+    alCambiar.current = onCambiar;
+  });
+  const setAbierta = (valor: boolean) => alCambiar.current(valor);
+  const raiz = useRef<HTMLDivElement>(null);
   const [marcando, setMarcando] = useState(false);
   const [errorAccion, setErrorAccion] = useState("");
   const disparador = useRef<HTMLButtonElement>(null);
@@ -34,8 +61,15 @@ export function Campana({ usuario, version }: { usuario: Usuario | null; version
         disparador.current?.focus();
       }
     };
+    const alPulsarFuera = (evento: MouseEvent) => {
+      if (!raiz.current?.contains(evento.target as Node)) setAbierta(false);
+    };
     window.addEventListener("keydown", alPulsar);
-    return () => window.removeEventListener("keydown", alPulsar);
+    document.addEventListener("mousedown", alPulsarFuera);
+    return () => {
+      window.removeEventListener("keydown", alPulsar);
+      document.removeEventListener("mousedown", alPulsarFuera);
+    };
   }, [abierta, usuario]);
 
   if (!usuario) return null;
@@ -61,8 +95,30 @@ export function Campana({ usuario, version }: { usuario: Usuario | null; version
     }
   };
 
+  /** Cada aviso lleva a donde se resuelve: el comprador a sus pedidos, quien vende a los pedidos recibidos. */
+  const destinoDe = (n: Notificacion): View | null => {
+    if (!n.pedidoId) return null;
+    if (usuario.rol === "COMPRADOR") return "pedidos";
+    if (usuario.rol === "ADMINISTRADOR") return "admin";
+    return "recibidos";
+  };
+  const abrir = async (n: Notificacion) => {
+    const destino = destinoDe(n);
+    if (!destino) return;
+    if (!n.leida) {
+      try {
+        await notificacionesApi.marcarLeida(n.id);
+        bandeja.recargar();
+      } catch {
+        // Si no se pudo marcar, igual se lleva a la persona a la pantalla.
+      }
+    }
+    cerrar();
+    navigate(destino);
+  };
+
   return (
-    <div className="campana">
+    <div className="campana" ref={raiz}>
       <button
         className="cart-link"
         ref={disparador}
@@ -101,8 +157,19 @@ export function Campana({ usuario, version }: { usuario: Usuario | null; version
             <ul>
               {datos.notificaciones.slice(0, 12).map((n) => (
                 <li key={n.id} className={n.leida ? "" : "nueva"}>
-                  <p>{n.mensaje}</p>
-                  <small>{fecha(n.creadaEn)}</small>
+                  {destinoDe(n) ? (
+                    <button type="button" className="aviso-enlace" onClick={() => abrir(n)}>
+                      <p>{textoAviso(n.mensaje)}</p>
+                      <small>
+                        {fecha(n.creadaEn)} · {ETIQUETA_DESTINO[destinoDe(n) as string]}
+                      </small>
+                    </button>
+                  ) : (
+                    <>
+                      <p>{textoAviso(n.mensaje)}</p>
+                      <small>{fecha(n.creadaEn)}</small>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

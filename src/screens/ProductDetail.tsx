@@ -129,7 +129,7 @@ function Ficha({
 
         <div className="product-detail-grid">
           <div className="detail-image-wrap">
-            <img src={producto.imagenUrl ?? "/images/hero-market.jpg"} alt={producto.nombre} />
+            <img src={producto.imagenUrl ?? "/images/products/grains.jpg"} alt={producto.nombre} />
             {producto.organico ? <span className="organic-tag">Producción orgánica</span> : null}
           </div>
 
