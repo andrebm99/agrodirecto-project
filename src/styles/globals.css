@@ -25,7 +25,7 @@
   --rol-agente: var(--fucsia);
   --rol-administrador: var(--indigo);
   --font-display: "Bricolage Grotesque Variable", "Segoe UI", Aptos, Arial, sans-serif;
-  --font-body: "Segoe UI", Aptos, Arial, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next Variable", "Segoe UI", Aptos, Arial, sans-serif;
   --shadow: 0 20px 55px rgba(27, 24, 48, 0.12);
   --shadow-soft: 0 8px 28px rgba(27, 24, 48, 0.09);
   --radius: 22px;
@@ -700,7 +700,7 @@ textarea.form-control {
 }
 .cart-page .page-title h1,
 .cart-page .empty-state h2 {
-  font-family: "Segoe UI", Aptos, Arial, sans-serif;
+  font-family: var(--font-display);
   letter-spacing: 0;
 }
 .empty-state p {

@@ -17,6 +17,7 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@stomp/stompjs": "^7.5.0",
     "bootstrap": "^5.3.8",
