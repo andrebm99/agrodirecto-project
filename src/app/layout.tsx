@@ -15,6 +15,7 @@ export const metadata: Metadata = {
     template: "%s | AgroDirecto",
   },
   description: "Del campo a tu negocio, sin tantos intermediarios.",
+  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
   openGraph: {
     title: "AgroDirecto",
     description: "Del campo a tu negocio, sin tantos intermediarios.",
