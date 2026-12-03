@@ -333,11 +333,15 @@ body {
   padding-top: clamp(32px, 5vw, 64px);
   padding-bottom: clamp(36px, 5vw, 64px);
 }
+.portada-texto {
+  container-type: inline-size;
+}
 .portada-texto h1 {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(2.6rem, 5.4vw, 4.9rem);
+  /* La palabra más larga mide ~8,3 em: 11,5cqw evita que se parta en cualquier ancho. */
+  font-size: clamp(2.3rem, 11.5cqw, 4.9rem);
   line-height: 1.02;
   letter-spacing: -0.03em;
   color: var(--ink);
