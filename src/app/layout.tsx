@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@/styles/globals.css";
 // Extensiones por funcionalidad: se cargan después para extender el sistema base.
 import "@/styles/sesion.css";
