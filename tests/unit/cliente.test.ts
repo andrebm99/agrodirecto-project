@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API_URL } from "@/config/api";
-import { ApiError, api, consulta } from "@/services/api/cliente";
+import {
+  ApiError,
+  api,
+  consulta,
+  hayPeticionesLentas,
+  observarPeticionesLentas,
+} from "@/services/api/cliente";
 import { EVENTO_SESION_EXPIRADA, guardarToken, leerToken } from "@/services/api/sesion";
 
 /** Almacenamiento en memoria para simular sessionStorage/localStorage en Node. */
@@ -37,7 +43,10 @@ describe("cliente de la API", () => {
     vi.stubGlobal("fetch", fetchSimulado);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("envía el token guardado como Bearer", async () => {
     guardarToken("abc.def.ghi", false);
@@ -102,6 +111,57 @@ describe("cliente de la API", () => {
   it("acepta respuestas sin cuerpo (204)", async () => {
     fetchSimulado.mockResolvedValue(respuesta(204));
     await expect(api.delete("/api/favoritos/3")).resolves.toBeUndefined();
+  });
+
+  it("traduce HTML de la pasarela sin reintentar una escritura", async () => {
+    fetchSimulado.mockResolvedValue(new Response("<h1>Bad Gateway</h1>", { status: 502 }));
+    await expect(api.post("/api/pedidos", {})).rejects.toMatchObject({
+      name: "ApiError",
+      estado: 502,
+      regla: "SERVICIO_NO_DISPONIBLE",
+    });
+    expect(fetchSimulado).toHaveBeenCalledOnce();
+  });
+
+  it("reintenta GET una vez tras un 503", async () => {
+    vi.useFakeTimers();
+    fetchSimulado
+      .mockResolvedValueOnce(new Response("<h1>Service Unavailable</h1>", { status: 503 }))
+      .mockResolvedValueOnce(respuesta(200, [{ id: 1 }]));
+
+    const resultado = expect(api.get("/api/productos")).resolves.toEqual([{ id: 1 }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await resultado;
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("muestra y retira el aviso al cruzar cuatro segundos y agotar la espera", async () => {
+    vi.useFakeTimers();
+    fetchSimulado.mockImplementation(
+      (_url, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+    const cambio = vi.fn();
+    const dejarDeObservar = observarPeticionesLentas(cambio);
+    try {
+      const pendiente = api.get("/api/productos");
+      const resultado = expect(pendiente).rejects.toMatchObject({
+        regla: "SERVICIO_NO_DISPONIBLE",
+      });
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(hayPeticionesLentas()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(hayPeticionesLentas()).toBe(true);
+      await vi.advanceTimersByTimeAsync(70_000);
+      await resultado;
+      expect(hayPeticionesLentas()).toBe(false);
+      expect(cambio).toHaveBeenCalledTimes(2);
+    } finally {
+      dejarDeObservar();
+    }
   });
 
   it("arma la consulta ignorando filtros vacíos", () => {

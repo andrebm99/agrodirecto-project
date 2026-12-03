@@ -1,4 +1,4 @@
-import { API_URL } from "@/config/api";
+import { API_URL, AVISO_CONFIGURACION_API } from "@/config/api";
 import type { ErrorApi } from "@/types/api";
 import { borrarToken, EVENTO_SESION_EXPIRADA, leerToken } from "./sesion";
 
@@ -35,50 +35,96 @@ export interface OpcionesPeticion {
   signal?: AbortSignal;
 }
 
-export async function peticion<T>(
-  metodo: Metodo,
-  ruta: string,
-  cuerpo?: unknown,
-  opciones: OpcionesPeticion = {},
-): Promise<T> {
-  // es-PE: el backend devuelve los mensajes de validación en español.
-  const cabeceras: Record<string, string> = {
-    Accept: "application/json",
-    "Accept-Language": "es-PE",
-  };
-  if (cuerpo !== undefined) cabeceras["Content-Type"] = "application/json";
-  const token = opciones.sinToken ? null : (opciones.token ?? leerToken());
-  if (token) cabeceras.Authorization = `Bearer ${token}`;
+const AVISO_TRAS_MS = 4_000;
+const LIMITE_PETICION_MS = 70_000;
+const REINTENTO_TRAS_MS = 650;
+const observadores = new Set<() => void>();
+let peticionesLentas = 0;
 
+export const hayPeticionesLentas = () => peticionesLentas > 0;
+
+export function observarPeticionesLentas(observador: () => void) {
+  observadores.add(observador);
+  return () => {
+    observadores.delete(observador);
+  };
+}
+
+function medirEspera() {
+  if (typeof window === "undefined") return () => {};
+  let lenta = false;
+  const aviso = setTimeout(() => {
+    lenta = true;
+    peticionesLentas += 1;
+    if (peticionesLentas === 1) observadores.forEach((avisar) => avisar());
+  }, AVISO_TRAS_MS);
+  return () => {
+    clearTimeout(aviso);
+    if (!lenta) return;
+    peticionesLentas -= 1;
+    if (peticionesLentas === 0) observadores.forEach((avisar) => avisar());
+  };
+}
+
+function servicioNoDisponible(estado: number) {
+  return new ApiError(
+    estado,
+    "El servicio de AgroDirecto todavía no está disponible. Inténtalo de nuevo en unos segundos.",
+    "SERVICIO_NO_DISPONIBLE",
+  );
+}
+
+function esperarReintento(signal: AbortSignal) {
+  return new Promise<void>((resolver, rechazar) => {
+    const cancelar = () => {
+      clearTimeout(espera);
+      rechazar(signal.reason);
+    };
+    const espera = setTimeout(() => {
+      signal.removeEventListener("abort", cancelar);
+      resolver();
+    }, REINTENTO_TRAS_MS);
+    signal.addEventListener("abort", cancelar, { once: true });
+  });
+}
+
+async function enviar<T>(ruta: string, init: RequestInit, token: string | null): Promise<T> {
   let respuesta: Response;
+  let texto: string;
   try {
-    respuesta = await fetch(`${API_URL}${ruta}`, {
-      method: metodo,
-      headers: cabeceras,
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
-      signal: opciones.signal,
-    });
+    respuesta = await fetch(`${API_URL}${ruta}`, init);
+    if (respuesta.status === 204) return undefined as T;
+    texto = await respuesta.text();
   } catch (error) {
-    if ((error as Error).name === "AbortError") throw error;
+    if (init.signal?.aborted || (error instanceof Error && error.name === "AbortError"))
+      throw error;
     throw new ApiError(
       0,
       "No pudimos conectar con AgroDirecto. Revisa tu conexión e inténtalo de nuevo.",
     );
   }
 
-  if (respuesta.status === 204) return undefined as T;
-  const texto = await respuesta.text();
-  const datos = texto ? JSON.parse(texto) : undefined;
+  let datos: unknown;
+  try {
+    datos = texto.trim() ? JSON.parse(texto) : undefined;
+  } catch {
+    throw servicioNoDisponible(respuesta.status);
+  }
 
   if (!respuesta.ok) {
     const error = (datos ?? {}) as Partial<ErrorApi>;
     if (respuesta.status === 401 && token) {
       borrarToken();
-      window.dispatchEvent(new CustomEvent(EVENTO_SESION_EXPIRADA, { detail: error.mensaje }));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent(EVENTO_SESION_EXPIRADA, { detail: error.mensaje }));
+      }
+    }
+    if (!error.mensaje && (respuesta.status === 502 || respuesta.status === 503)) {
+      throw servicioNoDisponible(respuesta.status);
     }
     throw new ApiError(
       respuesta.status,
-      error.mensaje ?? `Error ${respuesta.status}`,
+      error.mensaje ?? "No pudimos completar la solicitud. Inténtalo de nuevo.",
       error.regla ?? null,
       error.detalles ?? [],
     );
@@ -86,11 +132,70 @@ export async function peticion<T>(
   return datos as T;
 }
 
+export async function peticion<T>(
+  metodo: Metodo,
+  ruta: string,
+  cuerpo?: unknown,
+  opciones: OpcionesPeticion = {},
+): Promise<T> {
+  if (AVISO_CONFIGURACION_API) {
+    throw new ApiError(0, AVISO_CONFIGURACION_API, "API_SIN_CONFIGURAR");
+  }
+  opciones.signal?.throwIfAborted();
+  // es-PE: el backend devuelve los mensajes de validación en español.
+  const cabeceras: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": "es-PE",
+  };
+  const multipart = typeof FormData !== "undefined" && cuerpo instanceof FormData;
+  if (cuerpo !== undefined && !multipart) cabeceras["Content-Type"] = "application/json";
+  const token = opciones.sinToken ? null : (opciones.token ?? leerToken());
+  if (token) cabeceras.Authorization = `Bearer ${token}`;
+
+  const body = multipart ? cuerpo : cuerpo === undefined ? undefined : JSON.stringify(cuerpo);
+  const limite = new AbortController();
+  const signal = opciones.signal
+    ? AbortSignal.any([opciones.signal, limite.signal])
+    : limite.signal;
+  const temporizador = setTimeout(() => limite.abort(), LIMITE_PETICION_MS);
+  const terminarEspera = medirEspera();
+  const init: RequestInit = {
+    method: metodo,
+    headers: cabeceras,
+    body,
+    signal,
+  };
+  try {
+    try {
+      return await enviar<T>(ruta, init, token);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        metodo !== "GET" ||
+        !(error instanceof ApiError) ||
+        ![0, 502, 503].includes(error.estado)
+      ) {
+        throw error;
+      }
+      await esperarReintento(signal);
+      return await enviar<T>(ruta, init, token);
+    }
+  } catch (error) {
+    if (limite.signal.aborted && !opciones.signal?.aborted) throw servicioNoDisponible(0);
+    throw error;
+  } finally {
+    clearTimeout(temporizador);
+    terminarEspera();
+  }
+}
+
 export const api = {
   get: <T>(ruta: string, opciones?: OpcionesPeticion) =>
     peticion<T>("GET", ruta, undefined, opciones),
   post: <T>(ruta: string, cuerpo?: unknown, opciones?: OpcionesPeticion) =>
     peticion<T>("POST", ruta, cuerpo ?? {}, opciones),
+  subir: <T>(ruta: string, cuerpo: FormData, opciones?: OpcionesPeticion) =>
+    peticion<T>("POST", ruta, cuerpo, opciones),
   put: <T>(ruta: string, cuerpo: unknown, opciones?: OpcionesPeticion) =>
     peticion<T>("PUT", ruta, cuerpo, opciones),
   patch: <T>(ruta: string, cuerpo: unknown, opciones?: OpcionesPeticion) =>

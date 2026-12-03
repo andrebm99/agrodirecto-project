@@ -22,9 +22,15 @@ export const ETIQUETA_ROL: Record<Role, string> = {
 /** Pantalla de inicio de cada rol después de iniciar sesión. */
 export function panelDe(rol: Role): View {
   if (rol === "administrador") return "admin";
-  // El panel propio del agente llega en F4; mientras tanto usa el de gestión de productores.
   if (rol === "productor" || rol === "agente") return "productor";
   return "catalogo";
+}
+
+export function destinoPedidosMovil(rol: Role | null): "pedidos" | "recibidos" | "admin" | null {
+  if (!rol) return null;
+  if (rol === "comprador") return "pedidos";
+  if (rol === "administrador") return "admin";
+  return "recibidos";
 }
 
 /** Roles que deben usar verificación en dos pasos (igual que en el backend). */

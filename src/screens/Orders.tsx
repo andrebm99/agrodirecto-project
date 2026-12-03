@@ -2,25 +2,43 @@
 
 import { useState } from "react";
 
+import { DetalleDisputa } from "@/components/DetalleDisputa";
+import { EstadoError } from "@/components/EstadoError";
 import { EstadoPedido } from "@/components/EstadoPedido";
 import { Icon } from "@/components/Icon";
+import { SelectorImagen } from "@/components/SelectorImagen";
 import type { EstadoApp } from "@/hooks/estadoApp";
+import { registrarPagoPorConfirmar, useConfirmacionPago } from "@/hooks/useConfirmacionPago";
 import { useConsulta } from "@/hooks/useConsulta";
+import { useResenasPedidos, type EstadoResena } from "@/hooks/useResenasPedidos";
 import { ApiError, confianzaApi, pedidosApi } from "@/services/api";
 import type { MetodoPago, MotivoDisputa, Pedido } from "@/types/api";
+import { buscarPedidoPendiente } from "@/utils/checkout";
 import { fecha, money } from "@/utils/format";
-import { EN_CURSO, ESTADO_PEDIDO, METODO_PAGO, MODALIDAD, MOTIVO_RECLAMO } from "@/utils/pedido";
+import {
+  EN_CURSO,
+  ESTADO_PEDIDO,
+  METODO_PAGO,
+  MODALIDAD,
+  MOTIVO_RECLAMO,
+  sugerencia,
+} from "@/utils/pedido";
 
 type Props = Pick<EstadoApp, "navigate" | "setToast">;
-type PropsLista = Props & Pick<EstadoApp, "tiempoReal">;
+type PropsLista = Props & Pick<EstadoApp, "tiempoReal" | "usuario" | "carrito">;
 type Filtro = "curso" | "terminados" | "todos";
 
 /** Mis pedidos: estado, dinero, historial y las acciones que permite cada estado. */
-export function Orders({ navigate, setToast, tiempoReal }: PropsLista) {
-  const [filtro, setFiltro] = useState<Filtro>("curso");
-  const consulta = useConsulta(`mis-pedidos:${tiempoReal.version}`, () => pedidosApi.misPedidos(), {
-    mantenerAnteriores: true,
-  });
+export function Orders({ navigate, setToast, tiempoReal, usuario, carrito }: PropsLista) {
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const consulta = useConsulta(
+    `mis-pedidos:${tiempoReal.version}`,
+    (signal) => pedidosApi.misPedidos(undefined, signal),
+    {
+      mantenerAnteriores: true,
+    },
+  );
+  const confirmacion = useConfirmacionPago(usuario?.id, consulta.recargar, tiempoReal.version);
   const pedidos = (consulta.datos ?? []).filter((p) =>
     filtro === "todos"
       ? true
@@ -28,6 +46,7 @@ export function Orders({ navigate, setToast, tiempoReal }: PropsLista) {
         ? EN_CURSO.includes(p.estado)
         : !EN_CURSO.includes(p.estado),
   );
+  const resenas = useResenasPedidos(pedidos, usuario?.id);
 
   return (
     <main className="content-page">
@@ -54,11 +73,19 @@ export function Orders({ navigate, setToast, tiempoReal }: PropsLista) {
             </button>
           ))}
         </div>
+        {confirmacion &&
+          (confirmacion.vencida ? (
+            <p className="aviso aviso-info" role="status">
+              Todavía no se confirmó el pago. Si el pedido sigue pendiente, puedes retomarlo desde
+              aquí.
+            </p>
+          ) : (
+            <p className="aviso aviso-info" role="status">
+              Confirmando pago…
+            </p>
+          ))}
         {consulta.error ? (
-          <p className="aviso aviso-error" role="alert">
-            <Icon name="warning" size={18} />
-            {consulta.error}
-          </p>
+          <EstadoError mensaje={consulta.error} reintentar={consulta.recargar} />
         ) : !consulta.datos ? (
           <p className="cargando-pantalla">Cargando pedidos…</p>
         ) : !pedidos.length ? (
@@ -78,6 +105,15 @@ export function Orders({ navigate, setToast, tiempoReal }: PropsLista) {
                 alCambiar={consulta.recargar}
                 setToast={setToast}
                 navigate={navigate}
+                compradorId={usuario?.id}
+                version={tiempoReal.version}
+                confirmando={confirmacion?.pedidoId === p.id && !confirmacion.vencida}
+                estadoResena={resenas.estado(p)}
+                alPublicarResena={resenas.registrar}
+                alConsultarResenas={resenas.recargar}
+                vaciarSiCoincide={() => {
+                  if (buscarPedidoPendiente(carrito.items, [p])) carrito.vaciar();
+                }}
               />
             ))}
           </ul>
@@ -94,31 +130,79 @@ function TarjetaPedido({
   alCambiar,
   setToast,
   navigate,
-}: { pedido: Pedido; alCambiar: () => void } & Props) {
+  compradorId,
+  version,
+  confirmando,
+  estadoResena,
+  alPublicarResena,
+  alConsultarResenas,
+  vaciarSiCoincide,
+}: {
+  pedido: Pedido;
+  alCambiar: () => void;
+  compradorId?: number;
+  version: number;
+  confirmando: boolean;
+  estadoResena: EstadoResena;
+  alPublicarResena: (pedidoId: number) => void;
+  alConsultarResenas: () => void;
+  vaciarSiCoincide: () => void;
+} & Props) {
   const [accion, setAccion] = useState<Accion>(null);
+  const [aperturas, setAperturas] = useState(0);
   const [metodo, setMetodo] = useState<MetodoPago>("YAPE");
   const [motivo, setMotivo] = useState<MotivoDisputa>("CALIDAD");
   const [texto, setTexto] = useState("");
-  const [foto, setFoto] = useState("");
+  const [foto, setFoto] = useState<string | null>(null);
+  const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [estrellas, setEstrellas] = useState(5);
   const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ mensaje: string; regla: string | null } | null>(null);
 
-  const ejecutar = async (operacion: () => Promise<unknown>, aviso: string) => {
-    setError("");
+  const ejecutar = async (operacion: () => Promise<unknown>, aviso?: string) => {
+    if (enviando) return;
+    setError(null);
     setEnviando(true);
     try {
       await operacion();
-      setToast(aviso);
+      if (aviso) setToast(aviso);
       setAccion(null);
       alCambiar();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "No se pudo completar la acción.");
+      setError(
+        e instanceof ApiError
+          ? { mensaje: e.message, regla: e.regla }
+          : { mensaje: "No se pudo completar la acción.", regla: null },
+      );
     } finally {
       setEnviando(false);
     }
   };
+  const metodoPago = p.pago?.metodo ?? metodo;
+  const pagar = () =>
+    ejecutar(async () => {
+      if (!compradorId) return;
+      const pago = await pedidosApi.pagar(p.id, metodoPago);
+      vaciarSiCoincide();
+      if (pago.urlCheckout) {
+        registrarPagoPorConfirmar(compradorId, p.id);
+        window.location.assign(pago.urlCheckout);
+      } else {
+        setToast(`Pago simulado del pedido ${p.codigo}. El importe quedó retenido.`);
+      }
+    });
   const tiene = (a: string) => p.acciones.includes(a as Pedido["acciones"][number]);
+  const tieneDisputa =
+    p.estado === "EN_DISPUTA" || p.historial.some((evento) => evento.estadoNuevo === "EN_DISPUTA");
+  const calificar = () =>
+    ejecutar(async () => {
+      try {
+        await confianzaApi.calificar(p.id, estrellas, texto.trim() || undefined);
+        alPublicarResena(p.id);
+      } finally {
+        alConsultarResenas();
+      }
+    }, "Gracias por tu reseña.");
 
   return (
     <li className="surface-card tarjeta-pedido">
@@ -139,7 +223,8 @@ function TarjetaPedido({
       </p>
       <div className="pedido-dinero">
         <strong>{money(p.desglose.total)}</strong>
-        {p.pago ? <span>{p.pago.mensaje}</span> : null}
+        {p.pago?.estado === "RETENIDO" && <strong>Pago retenido</strong>}
+        {p.pago?.mensaje ? <span>{p.pago.mensaje}</span> : null}
       </div>
       {p.productor.telefono ? (
         <p className="pedido-contacto">
@@ -149,7 +234,7 @@ function TarjetaPedido({
       ) : null}
 
       <div className="acciones-fila mb-0">
-        {tiene("PAGAR") ? (
+        {tiene("PAGAR") && !confirmando ? (
           <button className="btn btn-brand" onClick={() => setAccion("pagar")}>
             Pagar
           </button>
@@ -173,11 +258,14 @@ function TarjetaPedido({
             Reportar un problema
           </button>
         ) : null}
-        {tiene("CALIFICAR") ? (
+        {estadoResena === "disponible" ? (
           <button className="btn btn-claro" onClick={() => setAccion("calificar")}>
             Calificar
           </button>
         ) : null}
+        {estadoResena === "publicada" && (
+          <span className="status-badge status-success">Reseña publicada</span>
+        )}
         {tiene("CANCELAR") ? (
           <button className="btn btn-claro" onClick={() => setAccion("cancelar")}>
             Cancelar pedido
@@ -188,13 +276,14 @@ function TarjetaPedido({
         </button>
       </div>
 
-      {accion === "pagar" ? (
+      {accion === "pagar" && !confirmando && tiene("PAGAR") ? (
         <div className="panel-accion">
           <label className="campo">
             Paga con
             <select
               className="form-select"
-              value={metodo}
+              value={metodoPago}
+              disabled={Boolean(p.pago?.metodo)}
               onChange={(e) => setMetodo(e.target.value as MetodoPago)}
             >
               {(Object.keys(METODO_PAGO) as MetodoPago[]).map((m) => (
@@ -204,13 +293,7 @@ function TarjetaPedido({
               ))}
             </select>
           </label>
-          <button
-            className="btn btn-brand"
-            disabled={enviando}
-            onClick={() =>
-              ejecutar(() => pedidosApi.pagar(p.id, metodo), `Pagaste el pedido ${p.codigo}.`)
-            }
-          >
+          <button className="btn btn-brand" disabled={enviando} onClick={pagar}>
             Pagar {money(p.desglose.total)}
           </button>
         </div>
@@ -244,9 +327,9 @@ function TarjetaPedido({
           className="panel-accion"
           onSubmit={(e) => {
             e.preventDefault();
+            if (subiendoFoto || (MOTIVO_RECLAMO[motivo].requiereFoto && !foto)) return;
             ejecutar(
-              () =>
-                confianzaApi.reportarProblema(p.id, motivo, texto.trim(), foto.trim() || undefined),
+              () => confianzaApi.reportarProblema(p.id, motivo, texto.trim(), foto ?? undefined),
               "Recibimos tu reclamo. Tu pago queda congelado mientras lo revisamos.",
             );
           }}
@@ -279,36 +362,29 @@ function TarjetaPedido({
               onChange={(e) => setTexto(e.target.value)}
             />
           </label>
-          <label className="campo">
-            Enlace a una foto{" "}
-            {MOTIVO_RECLAMO[motivo].requiereFoto ? (
-              ""
-            ) : (
-              <span className="opcional">(opcional)</span>
-            )}
-            <input
-              className="form-control"
-              type="url"
-              placeholder="https://"
-              required={MOTIVO_RECLAMO[motivo].requiereFoto}
-              value={foto}
-              onChange={(e) => setFoto(e.target.value)}
-            />
-          </label>
-          <button className="btn btn-brand" disabled={enviando}>
+          <SelectorImagen
+            etiqueta="Foto del problema"
+            proposito="DISPUTA"
+            url={foto}
+            onCambiar={setFoto}
+            onSubiendo={setSubiendoFoto}
+            requerido={MOTIVO_RECLAMO[motivo].requiereFoto}
+            deshabilitado={enviando}
+          />
+          <button
+            className="btn btn-brand"
+            disabled={enviando || subiendoFoto || (MOTIVO_RECLAMO[motivo].requiereFoto && !foto)}
+          >
             Enviar reclamo
           </button>
         </form>
       ) : null}
-      {accion === "calificar" ? (
+      {accion === "calificar" && estadoResena === "disponible" ? (
         <form
           className="panel-accion"
           onSubmit={(e) => {
             e.preventDefault();
-            ejecutar(
-              () => confianzaApi.calificar(p.id, estrellas, texto.trim() || undefined),
-              "Gracias por tu reseña.",
-            );
+            calificar();
           }}
         >
           <fieldset className="estrellas-elegir">
@@ -339,14 +415,21 @@ function TarjetaPedido({
           </button>
         </form>
       ) : null}
-      {error ? (
-        <p className="aviso aviso-error mt-3 mb-0" role="alert">
-          <Icon name="warning" size={18} />
-          {error}
-        </p>
-      ) : null}
+      {error ? <EstadoError mensaje={error.mensaje} sugerencia={sugerencia(error.regla)} /> : null}
+      {estadoResena === "error" && (
+        <EstadoError
+          mensaje="No pudimos comprobar la reseña de este pedido."
+          reintentar={alConsultarResenas}
+        />
+      )}
 
-      <details className="pedido-detalle">
+      {tieneDisputa && <DetalleDisputa pedidoId={p.id} version={version + aperturas} />}
+      <details
+        className="pedido-detalle"
+        onToggle={(evento) => {
+          if (tieneDisputa && evento.currentTarget.open) setAperturas((actual) => actual + 1);
+        }}
+      >
         <summary>Detalle e historial</summary>
         <dl className="desglose">
           <div>

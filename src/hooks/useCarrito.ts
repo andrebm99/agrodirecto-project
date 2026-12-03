@@ -58,6 +58,7 @@ export function useCarrito() {
 
   return {
     items,
+    hidratado,
     unidades: reglas.unidades(items),
     subtotal: reglas.subtotal(items),
     agregar,
@@ -65,7 +66,14 @@ export function useCarrito() {
     cambiarCantidad: (formatoId: number, cantidad: number) =>
       setItems((actual) => reglas.cambiarCantidad(actual, formatoId, cantidad)),
     quitar: (formatoId: number) => setItems((actual) => reglas.quitar(actual, formatoId)),
-    vaciar: () => setItems([]),
+    vaciar: () => {
+      try {
+        window.localStorage.removeItem(CLAVE);
+      } catch {
+        // También se vacía la copia en memoria.
+      }
+      setItems([]);
+    },
   };
 }
 

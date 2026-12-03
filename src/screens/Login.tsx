@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import type { AgroDirectoState } from "@/hooks/useAgroDirecto";
 import { ApiError } from "@/services/api";
 
-type Props = Pick<AgroDirectoState, "navigate" | "showInfo" | "sesion" | "despuesDeIngresar">;
+type Props = Pick<AgroDirectoState, "navigate" | "sesion" | "despuesDeIngresar">;
 
 /** Cuentas ficticias de los datos de demostración del backend. */
 const CUENTAS_DEMO = [
@@ -26,7 +26,7 @@ const CLAVE_DEMO = "demo1234";
 type Etapa =
   { tipo: "credenciales" } | { tipo: "codigo"; tokenTemporal: string; recordar: boolean };
 
-export function Login({ navigate, showInfo, sesion, despuesDeIngresar }: Props) {
+export function Login({ navigate, sesion, despuesDeIngresar }: Props) {
   const [etapa, setEtapa] = useState<Etapa>({ tipo: "credenciales" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -162,18 +162,9 @@ export function Login({ navigate, showInfo, sesion, despuesDeIngresar }: Props) 
                     />
                     Mantener la sesión en este dispositivo
                   </label>
-                  <button
-                    type="button"
-                    className="enlace-texto"
-                    onClick={() =>
-                      showInfo(
-                        "¿Olvidaste tu contraseña?",
-                        "La recuperación por correo todavía no está disponible. Pide a la administración de AgroDirecto que restablezca tu acceso.",
-                      )
-                    }
-                  >
-                    ¿La olvidaste?
-                  </button>
+                  <a className="enlace-texto" href="#olvide">
+                    ¿Olvidaste tu contraseña?
+                  </a>
                 </div>
                 <button className="btn btn-brand w-100 btn-lg" type="submit" disabled={enviando}>
                   {enviando ? "Ingresando…" : "Ingresar"}

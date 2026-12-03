@@ -1,4 +1,10 @@
-import type { EstadoPedido, MetodoPago, ModalidadEntrega, MotivoDisputa } from "@/types/api";
+import type {
+  EstadoDisputa,
+  EstadoPedido,
+  MetodoPago,
+  ModalidadEntrega,
+  MotivoDisputa,
+} from "@/types/api";
 
 type Tono = "success" | "warning" | "info" | "danger";
 
@@ -57,6 +63,19 @@ export const MOTIVO_RECLAMO: Record<MotivoDisputa, { texto: string; requiereFoto
   DANIO_TRANSPORTE: { texto: "Daño durante el transporte", requiereFoto: true },
   OTRO: { texto: "Otro problema", requiereFoto: false },
 };
+
+export function etiquetaDisputa(
+  estado: EstadoDisputa,
+  hayDescargo: boolean,
+): { texto: string; tono: Tono } {
+  if (estado === "ABIERTA") {
+    return hayDescargo
+      ? { texto: "Con descargo", tono: "info" }
+      : { texto: "Abierta", tono: "warning" };
+  }
+  const beneficiario = estado === "A_FAVOR_COMPRADOR" ? "comprador" : "agricultor";
+  return { texto: `Resuelta a favor del ${beneficiario}`, tono: "success" };
+}
 
 /** Qué puede hacer el comprador cuando una regla de negocio bloquea el pedido. */
 export function sugerencia(regla: string | null): string | null {

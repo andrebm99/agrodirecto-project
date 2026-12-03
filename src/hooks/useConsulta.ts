@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "@/services/api";
 
@@ -26,15 +26,19 @@ export function useConsulta<T>(
 ) {
   const [resultado, setResultado] = useState<Resultado<T> | null>(null);
   const [version, setVersion] = useState(0);
+  const recargar = useCallback(() => setVersion((v) => v + 1), []);
   const claveCompleta = clave === null ? null : `${clave}#${version}`;
 
   useEffect(() => {
     if (claveCompleta === null) return;
     const control = new AbortController();
     cargar(control.signal)
-      .then((datos) => setResultado({ clave: claveCompleta, datos }))
+      .then((datos) => {
+        if (!control.signal.aborted) setResultado({ clave: claveCompleta, datos });
+      })
       .catch((error: unknown) => {
-        if ((error as Error).name === "AbortError") return;
+        if (control.signal.aborted || (error instanceof Error && error.name === "AbortError"))
+          return;
         setResultado({
           clave: claveCompleta,
           error: error instanceof ApiError ? error.message : "No pudimos cargar la información.",
@@ -53,6 +57,6 @@ export function useConsulta<T>(
     error: vigente ? resultado.error : undefined,
     regla: vigente ? (resultado.regla ?? null) : null,
     cargando: claveCompleta !== null && !vigente,
-    recargar: () => setVersion((v) => v + 1),
+    recargar,
   };
 }

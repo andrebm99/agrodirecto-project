@@ -15,7 +15,8 @@ export const productoresApi = {
   regiones: (signal?: AbortSignal) => api.get<string[]>("/api/regiones", { signal }),
   asociaciones: () => api.get<Asociacion[]>("/api/asociaciones"),
 
-  gestionados: () => api.get<ProductorGestion[]>("/api/gestion/productores"),
+  gestionados: (signal?: AbortSignal) =>
+    api.get<ProductorGestion[]>("/api/gestion/productores", { signal }),
   detalleGestion: (id: number) => api.get<ProductorGestion>(`/api/gestion/productores/${id}`),
   crearMiPerfil: (datos: ProductorSolicitud) =>
     api.post<ProductorGestion>("/api/gestion/productores/mi-perfil", datos),

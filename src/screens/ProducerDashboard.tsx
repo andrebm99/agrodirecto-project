@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Icon } from "@/components/Icon";
+import { EstadoError } from "@/components/EstadoError";
+import { Pestanas } from "@/components/Pestanas";
 import { EditorZonas } from "@/components/gestion/EditorZonas";
 import { FormularioProductor } from "@/components/gestion/FormularioProductor";
 import { MensajesProductor } from "@/components/gestion/MensajesProductor";
+import { MisAgricultores, type AccesoAgricultor } from "@/components/gestion/MisAgricultores";
 import { PedidosRecibidos } from "@/components/gestion/PedidosRecibidos";
 import type { EstadoApp } from "@/hooks/estadoApp";
 import { useConsulta } from "@/hooks/useConsulta";
@@ -17,7 +20,13 @@ type Props = Pick<
   EstadoApp,
   "navigate" | "setToast" | "gestion" | "catalogo" | "sessionRole" | "view" | "tiempoReal"
 >;
-type Pestana = "productos" | "pedidos" | "entregas" | "mensajes";
+const SECCIONES = [
+  ["productos", "Productos"],
+  ["pedidos", "Pedidos"],
+  ["entregas", "Entregas y cobro"],
+  ["mensajes", "Mensajes"],
+] as const;
+type Pestana = (typeof SECCIONES)[number][0];
 
 const ESTADO: Record<EstadoProducto, { texto: string; tono: string }> = {
   ACTIVO: { texto: "Publicado", tono: "success" },
@@ -37,33 +46,97 @@ export function ProducerDashboard({
 }: Props) {
   const [pestana, setPestana] = useState<Pestana>(view === "recibidos" ? "pedidos" : "productos");
   const [registrando, setRegistrando] = useState(false);
+  const [editando, setEditando] = useState<number | null>(null);
   const activo = gestion.activo;
   const esAgente = sessionRole === "agente";
+  const esPortadaAgente = esAgente && view === "productor";
+  const panelSeleccionado = useRef<HTMLDivElement>(null);
+  const abrirAgricultor = (id: number, acceso: AccesoAgricultor) => {
+    gestion.elegir(id);
+    if (acceso === "publicar" || acceso === "pedidos") {
+      navigate(acceso === "publicar" ? "publicar" : "recibidos");
+    } else if (acceso === "gestionar") {
+      setEditando(id);
+    } else {
+      setPestana(acceso === "mensajes" ? "mensajes" : "productos");
+      panelSeleccionado.current?.focus();
+    }
+  };
+  const portadaAgente = (
+    <MisAgricultores
+      productores={gestion.productores}
+      registrar={() => setRegistrando(true)}
+      abrir={abrirAgricultor}
+    />
+  );
 
   if (gestion.cargando && !gestion.productores.length)
     return <main className="cargando-pantalla">Cargando tu panel…</main>;
+
+  if (gestion.error) {
+    return (
+      <main className="content-page">
+        <div className="container">
+          <EstadoError mensaje={gestion.error} reintentar={gestion.recargar} />
+        </div>
+      </main>
+    );
+  }
+
+  if (esAgente && !activo && !registrando) {
+    return (
+      <main className="content-page">
+        <div className="container">
+          {esPortadaAgente ? (
+            portadaAgente
+          ) : (
+            <div className="page-title compact">
+              <h1>Pedidos recibidos</h1>
+              <p>Aún no tienes agricultores a tu cargo.</p>
+              <button type="button" className="btn btn-brand" onClick={() => navigate("productor")}>
+                Ir a Mis agricultores
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  if (activo && editando === activo.id) {
+    return (
+      <main className="content-page">
+        <div className="container narrow-container">
+          <FormularioProductor
+            key={activo.id}
+            modo="edicion"
+            productor={activo}
+            regiones={catalogo.regiones}
+            onCancelar={() => setEditando(null)}
+            onListo={(productor) => {
+              setToast(`Guardaste el perfil de ${productor.nombreComercial}.`);
+              setEditando(null);
+              gestion.recargar();
+              catalogo.recargarProductos();
+            }}
+          />
+        </div>
+      </main>
+    );
+  }
 
   if (registrando || !activo) {
     const modo = sessionRole === "productor" ? "propio" : "asistido";
     return (
       <main className="content-page">
         <div className="container narrow-container">
-          {!activo && !registrando && esAgente ? (
-            <div className="page-title">
-              <h1>Tus agricultores</h1>
-              <p>
-                Aún no registras agricultores. Regístralos aquí aunque no tengan correo ni
-                computadora.
-              </p>
-            </div>
-          ) : null}
           {sessionRole === "administrador" && !activo ? (
             <p className="aviso aviso-info">No hay productores registrados todavía.</p>
           ) : (
             <FormularioProductor
               modo={modo}
               regiones={catalogo.regiones}
-              onCancelar={activo ? () => setRegistrando(false) : undefined}
+              onCancelar={activo || registrando ? () => setRegistrando(false) : undefined}
               onListo={(p) => {
                 setToast(
                   modo === "propio"
@@ -91,12 +164,14 @@ export function ProducerDashboard({
     }
   };
 
+  const Encabezado = esPortadaAgente ? "h2" : "h1";
   return (
     <main className="content-page">
       <div className="container">
-        <div className="panel-cabecera">
+        {esPortadaAgente && portadaAgente}
+        <div className="panel-cabecera" ref={panelSeleccionado} tabIndex={-1}>
           <div>
-            <h1 className="perfil-nombre">{activo.nombreComercial}</h1>
+            <Encabezado className="perfil-nombre">{activo.nombreComercial}</Encabezado>
             <p>
               {activo.nombreTitular} · {activo.provincia}, {activo.region}
               {activo.tieneCuentaPropia ? "" : " · sin cuenta propia, lo gestionas tú"}
@@ -119,7 +194,12 @@ export function ProducerDashboard({
                 </select>
               </label>
             ) : null}
-            {esAgente ? (
+            {(esAgente || sessionRole === "productor") && (
+              <button className="btn btn-claro" onClick={() => setEditando(activo.id)}>
+                Editar perfil
+              </button>
+            )}
+            {esAgente && !esPortadaAgente ? (
               <button className="btn btn-claro" onClick={() => setRegistrando(true)}>
                 <Icon name="plus" size={16} /> Registrar agricultor
               </button>
@@ -146,28 +226,12 @@ export function ProducerDashboard({
           </div>
         ) : null}
 
-        <div className="pestanas" role="tablist" aria-label="Secciones del panel">
-          {(
-            [
-              ["productos", "Productos"],
-              ["pedidos", "Pedidos"],
-              ["entregas", "Entregas y cobro"],
-              ["mensajes", "Mensajes"],
-            ] as [Pestana, string][]
-          ).map(([v, t]) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={pestana === v}
-              className={pestana === v ? "active" : ""}
-              onClick={() => setPestana(v)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        <section className="surface-card form-card" role="tabpanel">
+        <Pestanas
+          etiqueta="Secciones del panel"
+          opciones={SECCIONES}
+          activa={pestana}
+          elegir={setPestana}
+        >
           {pestana === "productos" ? (
             <Productos productorId={activo.id} navigate={navigate} setToast={setToast} />
           ) : null}
@@ -214,7 +278,7 @@ export function ProducerDashboard({
             </>
           ) : null}
           {pestana === "mensajes" ? <MensajesProductor productorId={activo.id} /> : null}
-        </section>
+        </Pestanas>
       </div>
     </main>
   );
@@ -245,7 +309,9 @@ function Productos({
           <Icon name="plus" size={16} /> Nuevo producto
         </button>
       </div>
-      {!productos.length ? (
+      {consulta.error ? (
+        <EstadoError mensaje={consulta.error} reintentar={consulta.recargar} />
+      ) : !productos.length ? (
         <p className="text-muted">
           {consulta.cargando ? "Cargando productos…" : "Todavía no hay productos. Crea el primero."}
         </p>

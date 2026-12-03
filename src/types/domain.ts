@@ -1,6 +1,8 @@
 export type View =
   | "inicio"
   | "login"
+  | "olvide"
+  | "restablecer"
   | "registro"
   | "catalogo"
   | "producto"
@@ -13,6 +15,7 @@ export type View =
   | "admin"
   | "seguridad"
   | "productores"
-  | "perfil";
+  | "perfil"
+  | "no-encontrada";
 
 export type Role = "comprador" | "productor" | "agente" | "administrador";

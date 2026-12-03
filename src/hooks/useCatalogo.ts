@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useConsulta } from "@/hooks/useConsulta";
 import type { SesionState } from "@/hooks/useSesion";
-import { catalogoApi, productoresApi } from "@/services/api";
+import { ApiError, catalogoApi, productoresApi } from "@/services/api";
 import type { FiltroCatalogo } from "@/types/api";
 
 export type Orden = NonNullable<FiltroCatalogo["orden"]> | "";
@@ -13,7 +13,7 @@ export type Orden = NonNullable<FiltroCatalogo["orden"]> | "";
  * Catálogo compartido entre pantallas (el inicio puede abrir el catálogo ya filtrado por categoría).
  * Los productos, categorías, regiones y favoritos vienen de la API.
  */
-export function useCatalogo(sesion: SesionState) {
+export function useCatalogo(sesion: SesionState, avisar: (mensaje: string) => void) {
   const [busqueda, setBusqueda] = useState("");
   const [q, setQ] = useState("");
   const [categoria, setCategoria] = useState("");
@@ -57,6 +57,7 @@ export function useCatalogo(sesion: SesionState) {
     mapa: {},
   });
   const mapaCambios = cambios.usuarioId === usuarioId ? cambios.mapa : {};
+  const operaciones = useRef(new Set<string>());
   const idsFavoritos = new Set(favoritosServidor.datos?.map((p) => p.id) ?? []);
   Object.entries(mapaCambios).forEach(([id, activo]) =>
     activo ? idsFavoritos.add(Number(id)) : idsFavoritos.delete(Number(id)),
@@ -65,15 +66,28 @@ export function useCatalogo(sesion: SesionState) {
   /** Devuelve false si hace falta iniciar sesión. */
   const alternarFavorito = async (productoId: number): Promise<boolean> => {
     if (!usuarioId) return false;
+    const clave = `${usuarioId}:${productoId}`;
+    if (operaciones.current.has(clave)) return true;
+    operaciones.current.add(clave);
     const activar = !idsFavoritos.has(productoId);
-    setCambios({ usuarioId, mapa: { ...mapaCambios, [productoId]: activar } });
+    setCambios((actual) => ({
+      usuarioId,
+      mapa: { ...(actual.usuarioId === usuarioId ? actual.mapa : {}), [productoId]: activar },
+    }));
     try {
       await (activar
         ? catalogoApi.agregarFavorito(productoId)
         : catalogoApi.quitarFavorito(productoId));
       favoritosServidor.recargar();
-    } catch {
-      setCambios({ usuarioId, mapa: { ...mapaCambios, [productoId]: !activar } });
+    } catch (error) {
+      setCambios((actual) =>
+        actual.usuarioId === usuarioId
+          ? { usuarioId, mapa: { ...actual.mapa, [productoId]: !activar } }
+          : actual,
+      );
+      avisar(error instanceof ApiError ? error.message : "No pudimos actualizar tus favoritos.");
+    } finally {
+      operaciones.current.delete(clave);
     }
     return true;
   };
@@ -109,7 +123,8 @@ export function useCatalogo(sesion: SesionState) {
     productos: soloFavoritos ? listaFavoritos : (productos.datos ?? []),
     cargando: soloFavoritos ? favoritosServidor.cargando : productos.cargando,
     error: soloFavoritos ? favoritosServidor.error : productos.error,
-    recargar: productos.recargar,
+    recargar: soloFavoritos ? favoritosServidor.recargar : productos.recargar,
+    recargarProductos: productos.recargar,
     categorias: categorias.datos ?? [],
     regiones: regiones.datos ?? [],
     idsFavoritos,
