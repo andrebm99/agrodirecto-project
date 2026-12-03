@@ -6,12 +6,12 @@ import "@/styles/catalogo.css";
 import "@/styles/compra.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("http://localhost:3000"),
+  metadataBase: new URL("https://agrodirecto-avance-1.agrodirecto-fullstack.workers.dev"),
   title: {
     default: "AgroDirecto",
     template: "%s | AgroDirecto",
   },
-  description: "Del campo a tu negocio, sin tantos intermediarios. Prototipo académico UTP 2026.",
+  description: "Del campo a tu negocio, sin tantos intermediarios.",
   openGraph: {
     title: "AgroDirecto",
     description: "Del campo a tu negocio, sin tantos intermediarios.",
