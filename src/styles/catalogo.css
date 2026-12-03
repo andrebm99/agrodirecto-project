@@ -112,7 +112,7 @@
   align-items: center;
   column-gap: 12px;
   padding: 13px 15px;
-  border: 1.5px solid #dfe5e1;
+  border: 1.5px solid var(--line);
   border-radius: 14px;
   background: white;
   cursor: pointer;
@@ -166,7 +166,7 @@
 .precio-justo h2 {
   margin: 0 0 8px;
   color: var(--forest);
-  font-family: Georgia, serif;
+  font-family: var(--font-display);
   font-size: 22px;
 }
 .precio-justo p {
@@ -280,7 +280,7 @@
 .perfil-nombre {
   margin: 0;
   color: var(--forest);
-  font-family: Georgia, serif;
+  font-family: var(--font-display);
   font-size: 24px;
 }
 .perfil-nombre {
@@ -347,7 +347,7 @@
 .titulo-seccion {
   margin: 0 0 18px;
   color: var(--forest-2);
-  font-family: Georgia, serif;
+  font-family: var(--font-display);
   font-size: clamp(24px, 3vw, 32px);
 }
 .resenas {

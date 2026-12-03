@@ -24,7 +24,7 @@ test("server-renders the AgroDirecto prototype", async () => {
   const html = await response.text();
   assert.match(html, /AgroDirecto/i);
   assert.match(html, /Del campo a tu negocio/i);
-  assert.match(html, /Pago protegido hasta la entrega/i);
+  assert.match(html, /pago queda protegido hasta la entrega/i);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
 
@@ -42,7 +42,7 @@ test("keeps starter preview artifacts removed", async () => {
 });
 
 test("includes the complete interactive scope connected to the API", async () => {
-  const [source, styles] = await Promise.all([
+  const [source, styles, marca] = await Promise.all([
     Promise.all(
       [
         "components/AgroDirectoApp.tsx",
@@ -52,6 +52,7 @@ test("includes the complete interactive scope connected to the API", async () =>
       ].map((file) => readFile(new URL(`../src/${file}`, import.meta.url), "utf8")),
     ).then((files) => files.join("\n")),
     readFile(new URL("../src/styles/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/styles/marca.css", import.meta.url), "utf8"),
   ]);
 
   const requiredViews = [
@@ -75,8 +76,7 @@ test("includes the complete interactive scope connected to the API", async () =>
 
   assert.match(source, /Guardar como borrador/);
   assert.match(source, /agrodirecto-carrito-v3/);
-  assert.match(source, /mobile-bottom-nav/);
-  assert.match(source, /Una solución enfocada en coordinación y transparencia/);
+  assert.match(source, /NavMovil/);
   assert.match(styles, /@media \(max-width: 700px\)/);
-  assert.match(styles, /\.mobile-bottom-nav/);
+  assert.match(marca, /\.nav-movil/);
 });

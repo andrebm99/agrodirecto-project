@@ -8,7 +8,7 @@ import { Icon } from "@/components/Icon";
 import type { AgroDirectoState } from "@/hooks/useAgroDirecto";
 import { ApiError, authApi } from "@/services/api";
 import type { ConfiguracionDobleFactor, EstadoDobleFactor } from "@/types/api";
-import { agruparClave, panelDe, rolDeApi } from "@/utils/sesion";
+import { agruparClave } from "@/utils/sesion";
 
 type Props = Pick<AgroDirectoState, "navigate" | "setToast" | "sesion">;
 
@@ -44,7 +44,7 @@ export function Seguridad({ navigate, setToast, sesion }: Props) {
   }, [configuracion]);
 
   if (!usuario) return null;
-  const irAlPanel = () => navigate(panelDe(rolDeApi(usuario.rol)));
+  const irAlPanel = () => navigate("inicio");
 
   const empezar = async () => {
     setError("");

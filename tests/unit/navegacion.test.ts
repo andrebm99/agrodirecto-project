@@ -9,6 +9,10 @@ describe("navegación por hash", () => {
     expect(leerRuta("#publicar/5")).toEqual({ vista: "publicar", id: 5 });
   });
 
+  it("acepta #productos como otra forma de escribir #catalogo", () => {
+    expect(leerRuta("#productos")).toEqual({ vista: "catalogo" });
+  });
+
   it("lleva las rutas desconocidas o mal formadas a la pantalla 404", () => {
     for (const hash of [
       "#desconocido",

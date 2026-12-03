@@ -52,7 +52,7 @@ export function Cart({ carrito, navigate }: Props) {
               <ul className="cart-list">
                 {items.map((item) => (
                   <li className="cart-item" key={item.formatoId}>
-                    <img src={item.imagenUrl ?? "/images/hero-market.jpg"} alt="" />
+                    <img src={item.imagenUrl ?? "/images/products/grains.jpg"} alt="" />
                     <div className="cart-main">
                       <h2>
                         <button
